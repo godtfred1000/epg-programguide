@@ -13,6 +13,8 @@ import threading
 import time
 import unicodedata
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
@@ -98,13 +100,72 @@ def load_guide(xmltv, m3u=None, now=None):
         rows.append({"name":item["name"],"group":item["group"],"country":item["country"],"id":target,"logo":logo,"hasLogo":bool(logo),"epg":bool(active[target]),"programmes":active[target],"ambient":False,"uncertain":not target and bool(hits),"source":"M3U" if m3u is not None else "XMLTV"})
     used={r["id"] for r in rows if r["id"]}
     return {"channels":rows,"schedule":{i:sorted(schedule[i],key=lambda p:p["start"]) for i in used if schedule.get(i)},"updated":dt.datetime.fromtimestamp(xmltv.stat().st_mtime).isoformat(timespec="seconds"),"report":{}}
-def make_handler(xmltv,m3u):
+# Public EPG sources. No provider account, playlist or video streams.
+PUBLIC_SOURCES = {
+ "NO": "https://www.open-epg.com/files/norway.xml.gz",
+ "SE": "https://www.open-epg.com/files/sweden.xml.gz",
+ "DK": "https://www.open-epg.com/files/denmark.xml.gz",
+ "UK": "https://www.open-epg.com/files/unitedkingdom.xml.gz",
+ "AU": "https://www.open-epg.com/files/australia.xml.gz",
+ "IE": "https://www.open-epg.com/files/ireland.xml.gz",
+ "US": "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz",
+ "NZ": "https://www.open-epg.com/files/newzealand.xml.gz",
+ "PL": "https://www.open-epg.com/files/poland.xml.gz",
+}
+GROUP_NAMES = {"NO":"Norway","SE":"Sweden","DK":"Denmark","UK":"United Kingdom","AU":"Australia","IE":"Ireland","US":"USA","NZ":"New Zealand","PL":"Poland"}
+def source_data(code,url,cache_dir):
+    path=cache_dir/(code+".xml.gz")
+    attempt=cache_dir/(code+".attempt")
+    error=None
+    if not attempt.exists() or time.time()-attempt.stat().st_mtime>=86400:
+        attempt.touch()
+        temp=cache_dir/(code+".download.xml.gz")
+        try:
+            with urlopen(Request(url,headers={"User-Agent":"EPG-Programguide/1.0"}),timeout=45) as response,temp.open("wb") as out:
+                size=0
+                while True:
+                    chunk=response.read(65536)
+                    if not chunk:break
+                    size+=len(chunk)
+                    if size>32_000_000:raise ValueError("Compressed EPG too large")
+                    out.write(chunk)
+            result=load_guide(temp)
+            if not result["channels"]:raise ValueError("Empty EPG")
+            temp.replace(path)
+            result["updated"]=dt.datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds")
+            return code,result,None
+        except (OSError,ValueError,ET.ParseError,EOFError) as exc:
+            error=type(exc).__name__
+            temp.unlink(missing_ok=True)
+    if path.exists():
+        try:return code,load_guide(path),error
+        except (OSError,ValueError,ET.ParseError,EOFError):pass
+    return code,None,error or "Waiting for next daily refresh"
+def default_data(cache_dir):
+    cache_dir.mkdir(parents=True,exist_ok=True)
+    results=[]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results=list(pool.map(lambda item:source_data(*item,cache_dir),PUBLIC_SOURCES.items()))
+    rows=[];schedule={};status={}
+    updated=[]
+    for code,result,error in results:
+        status[code]={"loaded":bool(result),"error":error}
+        if not result:continue
+        updated.append(result["updated"])
+        for r in result["channels"]:
+            item=dict(r,country=code,group=GROUP_NAMES[code],source="Public XMLTV")
+            item["id"]=code+":"+item["id"] if item["id"] else ""
+            rows.append(item)
+        for ident,programmes in result["schedule"].items():
+            schedule[code+":"+ident]=programmes
+    return {"channels":rows,"schedule":schedule,"updated":max(updated,default="Not available"),"report":{"sources":status},"sourceStatus":status}
+def make_handler(xmltv,m3u,cache_dir):
     lock=threading.Lock(); cache={}
     def data():
-        signature=(xmltv.stat().st_mtime_ns,m3u.stat().st_mtime_ns if m3u else 0,int(time.time()//600))
+        signature=(xmltv.stat().st_mtime_ns if xmltv else 0,m3u.stat().st_mtime_ns if m3u else 0,int(time.time()//600))
         with lock:
             if cache.get("key")!=signature:
-                cache["data"]=json.dumps(load_guide(xmltv,m3u),ensure_ascii=False).encode()
+                cache["data"]=json.dumps(load_guide(xmltv,m3u) if xmltv else default_data(cache_dir),ensure_ascii=False).encode()
                 cache["key"]=signature
             return cache["data"]
     class Handler(BaseHTTPRequestHandler):
@@ -125,13 +186,15 @@ def make_handler(xmltv,m3u):
     return Handler
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--xmltv",required=True,type=Path,help="Local XMLTV .xml or .xml.gz")
+    ap.add_argument("--xmltv",type=Path,help="Optional local XMLTV .xml or .xml.gz; default uses public EPG sources")
+    ap.add_argument("--cache-dir",type=Path,default=Path.home()/".cache"/"epg-programguide",help="Local cache for public EPG files")
     ap.add_argument("--m3u",type=Path,help="Optional local M3U/M3U Plus file")
     ap.add_argument("--host",default="127.0.0.1",help="Bind address; use 0.0.0.0 only on trusted LAN")
     ap.add_argument("--port",default=8091,type=int)
     args=ap.parse_args()
-    if not args.xmltv.is_file() or (args.m3u and not args.m3u.is_file()):ap.error("Input file not found")
+    if args.m3u and not args.xmltv:ap.error("--m3u requires --xmltv")
+    if (args.xmltv and not args.xmltv.is_file()) or (args.m3u and not args.m3u.is_file()):ap.error("Input file not found")
     print(f"EPG guide running on http://{args.host}:{args.port}/")
-    ThreadingHTTPServer((args.host,args.port),make_handler(args.xmltv,args.m3u)).serve_forever()
+    ThreadingHTTPServer((args.host,args.port),make_handler(args.xmltv,args.m3u,args.cache_dir)).serve_forever()
 if __name__=="__main__":main()
 

@@ -1,6 +1,6 @@
 # EPG Programguide
 
-A self-hosted, read-only electronic program guide for Raspberry Pi, Linux, macOS and Windows. Bring your own **authorized** XMLTV and M3U files. No IPTV player, subscription, provider-specific API, login, playlist or TV schedule is included.
+A self-hosted, read-only electronic program guide for Raspberry Pi, Linux, macOS and Windows. Starts with public TV listings automatically, or bring your own **authorized** XMLTV and M3U files. No IPTV player, subscription, provider-specific API, login, playlist or TV schedule is included.
 
 ## Features
 
@@ -13,33 +13,43 @@ A self-hosted, read-only electronic program guide for Raspberry Pi, Linux, macOS
 
 ## Install
 
-Requires Python 3.10 or newer and your own local XMLTV file. An M3U Plus file is optional but recommended for accurate channel groups.
+Requires Python 3.10 or newer and an internet connection for the initial public guide download. No configuration needed.
 
 ```sh
 git clone https://github.com/godtfred1000/epg-programguide.git
 cd epg-programguide
-python3 server.py --xmltv /path/to/epg.xml --m3u /path/to/channels.m3u
+python3 server.py
 ```
 
 Open http://127.0.0.1:8091 in your browser. To use it on a Raspberry Pi from another computer on your **trusted local network**:
 
 ```sh
-python3 server.py --xmltv /path/to/epg.xml --m3u /path/to/channels.m3u --host 0.0.0.0 --port 8091
+python3 server.py --host 0.0.0.0 --port 8091
 ```
 
 Open http://PI-IP:8091. Use a different port if 8091 already serves your existing EPG system. Do not expose this unauthenticated HTTP server directly to the internet. Use a private VPN or a properly authenticated reverse proxy if needed.
 
-Without M3U, omit `--m3u`; the guide uses XMLTV channel names and inferred countries, not provider group names.
+### Standard sources
+
+In default mode, the app downloads public XMLTV files for Norway, Sweden, Denmark, UK, Australia, Ireland, USA, New Zealand and Poland. Listings come from [Open-EPG](https://www.open-epg.com/app/guides.php) and [EPGShare01](https://epgshare01.online/) (USA). Downloads are cached locally and attempted at most once per source per 24 hours, including failures. This respects Open-EPG's requested daily download frequency. An existing cached file is reused when a source is unavailable. The first load can take a minute or more; the status line reports loaded countries. Listings, images and coverage depend on the third-party sources. No listings or logos are bundled in Git. Groups in default mode are countries, not proprietary IPTV groups.
+
+### Optional custom files
+
+```sh
+python3 server.py --xmltv /path/to/epg.xml --m3u /path/to/channels.m3u
+```
+
+Omit `--m3u` if only XMLTV is available. Custom mode is fully local and uses explicit M3U channel groups when supplied.
 
 ## Updates and matching
 
-The guide reads the files and reloads its metadata when their modification times change. It does not fetch or generate EPG data itself. An existing XMLTV generator may continue updating the files normally. M3U stream URLs are not retained or played. The dashboard uses explicit tvg-id first, then unique display-name matching; ambiguous names are not automatically linked. Logo URLs come from your own files and may be loaded by your browser.
+The guide reads the files and reloads its metadata when their modification times change. In custom mode it does not fetch or generate EPG data itself; default mode downloads the public files once daily. An existing XMLTV generator may continue updating the files normally. M3U stream URLs are not retained or played. The dashboard uses explicit tvg-id first, then unique display-name matching; ambiguous names are not automatically linked. Logo URLs come from your own files and may be loaded by your browser.
 
 The Norwegian UI displays program times in Europe/Oslo; XMLTV timestamps should include offsets (timestamps without offsets are treated as UTC). The timeline covers roughly six hours back and 24 hours ahead from the last data load. Search expands common vocabulary, not arbitrary machine translations. Description matches can mention a sport without broadcasting it.
 
 ## Norsk
 
-Installer på Raspberry Pi eller en vanlig datamaskin. Bruk din egen XMLTV-fil og eventuelt M3U Plus-fil. Programguiden viser grupper, logoer, tidslinje og søk på tvers av språk. Den endrer ikke EPG-filen eller IPTV-spilleren.
+Installer på Raspberry Pi eller en vanlig datamaskin. Standardoppsettet henter ni åpne EPG-kilder automatisk. Du kan også bruke din egen XMLTV-fil og eventuelt M3U Plus-fil. Programguiden viser grupper, logoer, tidslinje og søk på tvers av språk. Den endrer ikke EPG-filen eller IPTV-spilleren.
 
 Denne offentlige utgaven er en frittstående programguide, ikke den private EPG-generatoren eller administrasjonstjenesten på utviklerens Pi.
 
