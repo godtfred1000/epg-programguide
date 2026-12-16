@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.env
+*.xml
+*.xml.gz
+*.m3u
+*.m3u8
+*.json
+*.log
+.DS_Store
+

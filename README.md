@@ -1,0 +1,55 @@
+# EPG Programguide
+
+A self-hosted, read-only electronic program guide for Raspberry Pi, Linux, macOS and Windows. Bring your own **authorized** XMLTV and M3U files. No IPTV player, subscription, provider-specific API, login, playlist or TV schedule is included.
+
+## Features
+
+- Channel groups from M3U Plus, with country filters, channel logos and EPG status.
+- Three-hour timeline, current-time marker, program titles and descriptions.
+- Search across channels, groups and program titles/descriptions.
+- Multilingual search for 73 common sports and TV categories, including Norwegian, English, Polish, Swedish and Danish.
+- No external Python dependencies. XMLTV and gzip supported.
+- Read-only: never modifies the input files, streams or existing IPTV configuration.
+
+## Install
+
+Requires Python 3.10 or newer and your own local XMLTV file. An M3U Plus file is optional but recommended for accurate channel groups.
+
+```sh
+git clone https://github.com/godtfred1000/epg-programguide.git
+cd epg-programguide
+python3 server.py --xmltv /path/to/epg.xml --m3u /path/to/channels.m3u
+```
+
+Open http://127.0.0.1:8091 in your browser. To use it on a Raspberry Pi from another computer on your **trusted local network**:
+
+```sh
+python3 server.py --xmltv /path/to/epg.xml --m3u /path/to/channels.m3u --host 0.0.0.0 --port 8091
+```
+
+Open http://PI-IP:8091. Use a different port if 8091 already serves your existing EPG system. Do not expose this unauthenticated HTTP server directly to the internet. Use a private VPN or a properly authenticated reverse proxy if needed.
+
+Without M3U, omit `--m3u`; the guide uses XMLTV channel names and inferred countries, not provider group names.
+
+## Updates and matching
+
+The guide reads the files and reloads its metadata when their modification times change. It does not fetch or generate EPG data itself. An existing XMLTV generator may continue updating the files normally. M3U stream URLs are not retained or played. The dashboard uses explicit tvg-id first, then unique display-name matching; ambiguous names are not automatically linked. Logo URLs come from your own files and may be loaded by your browser.
+
+The Norwegian UI displays program times in Europe/Oslo; XMLTV timestamps should include offsets (timestamps without offsets are treated as UTC). The timeline covers roughly six hours back and 24 hours ahead from the last data load. Search expands common vocabulary, not arbitrary machine translations. Description matches can mention a sport without broadcasting it.
+
+## Norsk
+
+Installer på Raspberry Pi eller en vanlig datamaskin. Bruk din egen XMLTV-fil og eventuelt M3U Plus-fil. Programguiden viser grupper, logoer, tidslinje og søk på tvers av språk. Den endrer ikke EPG-filen eller IPTV-spilleren.
+
+Denne offentlige utgaven er en frittstående programguide, ikke den private EPG-generatoren eller administrasjonstjenesten på utviklerens Pi.
+
+## Tests
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+## License
+
+MIT. No channel lists, credentials, stream addresses, proprietary logos or provider data are distributed.
+
