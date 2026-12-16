@@ -1,5 +1,7 @@
 # EPG Programguide
 
+**[Open the public web program guide](https://godtfred1000.github.io/epg-programguide/)**
+
 A self-hosted, read-only electronic program guide for Raspberry Pi, Linux, macOS and Windows. Starts with public TV listings automatically, or bring your own **authorized** XMLTV and M3U files. No IPTV player, subscription, provider-specific API, login, playlist or TV schedule is included.
 
 ## Features
