@@ -10,6 +10,7 @@ A self-hosted, read-only electronic program guide for Raspberry Pi, Linux, macOS
 - Three-hour timeline, current-time marker, program titles and descriptions.
 - Search across channels, groups and program titles/descriptions.
 - Multilingual search for 73 common sports and TV categories, including Norwegian, English, Polish, Swedish and Danish.
+- Expired dated event channels are hidden by default; a checkbox restores them without modifying the playlist.
 - Upcoming events from dated channel names (when time zone is known), with estimated end times clearly marked. Old generated events expire automatically.
 - Conservative shared-logo fallback from supplied EPG or M3U metadata, without replacing existing logos.
 - No external Python dependencies. XMLTV and gzip supported.

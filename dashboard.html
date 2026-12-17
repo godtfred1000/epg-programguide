@@ -8,10 +8,12 @@ body{max-width:1600px!important;margin:24px auto!important;padding:16px!importan
 #epg-dashboard .result{display:flex;align-items:center;gap:10px;text-align:left;padding:9px;width:100%;background:#223d2f}
 #epg-dashboard .result .logo{flex:0 0 38px;height:32px;border-radius:4px;background:#e5f2e8;display:grid;place-items:center;color:#3d624a;overflow:hidden}
 #epg-dashboard .result .logo img{width:90%;height:90%;object-fit:contain}#epg-dashboard .result .result-main{flex:1;min-width:0}#epg-dashboard .result b{font-size:14px;display:block}#epg-dashboard .result small{display:block;color:#b5d0be;font-size:12px;margin-top:3px}#epg-dashboard .result .result-time{font-size:13px;color:#e7ca99;white-space:nowrap}#epg-dashboard .program.upcoming{color:#eacb92;border-color:#967943;background:#243a2b;font-weight:600}#epg-dashboard .program.upcoming:hover{background:#38513a}#epg-dashboard .result .live{color:#99ebaf;font-weight:700}#epg-dashboard .result .ended{color:#9eb2a4}
+#epg-dashboard .event-filter{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);margin:0 0 12px}#epg-dashboard .event-filter input{width:auto;accent-color:#a8ebcb}
 </style>
 <section id="epg-dashboard">
  <div class="top"><h2>Programguide</h2><span id="dashstatus" class="statusline">Leser EPG-data …</span></div>
  <div class="toolbar"><input id="dashsearch" type="search" placeholder="Søk etter sport, program, kanal eller gruppe" aria-label="Søk etter sport, program, kanal eller gruppe"><select id="dashcountry" aria-label="Land"><option value="">Alle land</option></select><select id="dashfilter" aria-label="EPG og logo"><option value="all">Alle kanaler</option><option value="ok">EPG og logo</option><option value="epg">Mangler EPG</option><option value="logo">Mangler logo</option><option value="both">Mangler begge</option><option value="uncertain">Usikker ID-kobling</option></select><button id="dashreload">Oppdater</button></div>
+ <label class="event-filter"><input type="checkbox" id="dashshowexpired"> Vis avsluttede eventer <span id="dashexpiredcount"></span></label>
  <div class="layout"><aside class="groups"><h3>Kanalgrupper</h3><div class="group-list" id="dashgroups"></div></aside>
  <div class="view"><div class="details" id="dashdetails"><div class="details-logo" id="detail-logo">EPG</div><div><div class="detail-channel" id="detail-channel">Velg en kanal eller et program</div><h3 id="detail-title">Programinformasjon</h3><div class="detail-time" id="detail-time"></div><div class="detail-desc" id="detail-desc">Programmer vises fra eksisterende XMLTV-fil.</div></div></div>
  <div id="dashresults" hidden></div><div class="time-controls"><button id="dashback" aria-label="Tre timer tilbake">− 3 t</button><button class="now" id="dashnow">Nå</button><button id="dashahead" aria-label="Tre timer frem">+ 3 t</button><span class="range" id="dashrange"></span></div>
@@ -25,6 +27,39 @@ const $=id=>document.getElementById(id), el=(tag,cls,text)=>{let e=document.crea
 let data=[],schedule={},group='',page=0,limit=80,selected=null,offset=0,base=Math.floor(Date.now()/1800000)*1800000;
 const hour=3600000,span=3*hour;
 const isEvent=r=>r&&r.event===true;
+// Keep the original inventory intact; expired events are a presentation filter.
+let expiredRows=new Set();
+const eventZones={NO:'Europe/Oslo',SE:'Europe/Stockholm',DK:'Europe/Copenhagen',UK:'Europe/London',IE:'Europe/Dublin',PL:'Europe/Warsaw',NZ:'Pacific/Auckland'};
+const wallFormatters=new Map();
+function wallTime(now,zone){
+ if(!wallFormatters.has(zone))wallFormatters.set(zone,new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}));
+ const a=Object.fromEntries(wallFormatters.get(zone).formatToParts(new Date(now)).map(p=>[p.type,p.value]));
+ return Date.UTC(+a.year,+a.month-1,+a.day,+a.hour,+a.minute);
+}
+function datedEvent(r,now){
+ if(!isEvent(r))return null;
+ const m=(r.name||'').match(/(?:^|[^0-9])\(?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}(?:[./-]\d{4})?)\s*\)?[ ,T]+(\d{1,2}):(\d{2})/);
+ if(!m||+m[2]>23||+m[3]>59)return null;
+ const zone=eventZones[r.country],clock=zone?wallTime(now,zone):now,today=new Date(clock),y=today.getUTCFullYear(),token=m[1];let dates=[];
+ if(/^\d{4}-/.test(token)){let [yr,mo,d]=token.split('-').map(Number);dates.push([yr,mo,d])}
+ else{let [d,mo,yr]=token.split(/[./-]/).map(Number);for(let year of yr?[yr]:[y-1,y,y+1])dates.push([year,mo,d])}
+ let valid=dates.map(([yr,mo,d])=>{let t=new Date(Date.UTC(yr,mo-1,d,+m[2],+m[3]));return t.getUTCDate()===d&&t.getUTCMonth()===mo-1?t.getTime():NaN}).filter(Number.isFinite).sort((a,b)=>Math.abs(a-clock)-Math.abs(b-clock));
+ return valid.length?{start:valid[0],clock,zone}:null;
+}
+function expiredEvent(r,now,programmes){
+ let dated=datedEvent(r,now);if(!dated)return false;
+ // Real programmes take precedence over a date embedded in a name.
+ if(programmes.some(p=>p.stop>now))return false;
+ // A recorded finish is authoritative only for a matching, already-started event.
+ if(programmes.some(p=>p.stop<=now)&&dated.start<=dated.clock)return true;
+ // Missing stop: conservative grace period, larger where the feed clock is unknown.
+ return dated.clock-dated.start>(dated.zone?6:20)*hour;
+}
+function refreshExpired(){
+ const now=Date.now();expiredRows=new Set(data.filter(r=>expiredEvent(r,now,schedule[r.id]||[])));
+ $('dashexpiredcount').textContent=expiredRows.size?'('+expiredRows.size+' avsluttede)':'';
+ if(selected&&expiredRows.has(selected.r)&&!$('dashshowexpired').checked)selected=null;
+}
 const maxOffset=()=>data.some(r=>(!group||r.group===group)&&isEvent(r))?333:21;
 function upcoming(r,t=Date.now()){return isEvent(r)?(schedule[r.id]||[]).find(p=>p.start>=t&&p.stop>Date.now())||null:null}
 function eventHint(r){
@@ -44,7 +79,7 @@ const priority=['Norway - Nasjonale','Norway - Sport','Norway - TV2 Play','Norwa
 const time=t=>new Intl.DateTimeFormat('nb-NO',{timeZone:'Europe/Oslo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t));
 const date=t=>new Intl.DateTimeFormat('nb-NO',{timeZone:'Europe/Oslo',weekday:'short',day:'numeric',month:'short'}).format(new Date(t));
 function logo(box,r){box.replaceChildren();if(r&&r.logo){let im=el('img');im.src=r.logo;im.alt='';im.loading='lazy';im.referrerPolicy='no-referrer';im.onerror=()=>box.textContent='—';box.append(im)}else box.textContent='—'}
-function countryRows(){let c=$('dashcountry').value;return data.filter(r=>!c||r.country===c)}
+function countryRows(){let c=$('dashcountry').value;return data.filter(r=>(!c||r.country===c)&&($('dashshowexpired').checked||!expiredRows.has(r)))}
 function groupList(){let rows=countryRows(),map=new Map;for(let r of rows)map.set(r.group,(map.get(r.group)||0)+1);let groups=[...map].sort((a,b)=>{let x=priority.indexOf(a[0]),y=priority.indexOf(b[0]);return (x<0?999:x)-(y<0?999:y)||a[0].localeCompare(b[0])});let box=$('dashgroups');box.replaceChildren();for(let [g,n] of [['',rows.length],...groups]){let b=el('button','group '+(group===g?'active':''));b.append(el('span','',g||'Alle kanaler'),el('span','count',n));b.onclick=()=>{group=g;if(offset>maxOffset())offset=0;page=0;selected=null;groupList();render()};box.append(b)}}
 function setDetail(r,p){p=p||upcoming(r);selected={r,p};logo($('detail-logo'),r);$('detail-channel').textContent=r.name+' · '+r.group;$('detail-title').textContent=p?p.title:eventHint(r)|| (r.ambient?'EPG ikke nødvendig':'Ingen programinformasjon');$('detail-time').textContent=p?(p.start>Date.now()?'Neste sending · ':p.stop<=Date.now()?'Avsluttet · ':'Pågår · ')+date(p.start)+' '+time(p.start)+' – '+time(p.stop)+' · '+Math.round((p.stop-p.start)/60000)+' min':'';$('detail-desc').textContent=p?((p.estimated?'Sluttid estimert. ':'')+(p.desc||'Ingen beskrivelse tilgjengelig')):eventHint(r)?'Opplysninger fra kanalnavnet. Starttid/tidssone ikke bekreftet i XMLTV.':r.ambient?'Denne kanalen trenger ikke programguide.':'Ingen programoppføring i valgt tidsrom.'}
 function normalizedSearch(t){return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ł/g,'l')}
@@ -63,7 +98,7 @@ let tl=el('div','timeline'),progs=(schedule[r.id]||[]).filter(p=>p.stop>start&&p
 function block(a,b,p){if(b<=a)return;let div=el('button','program'+(!p?' gap':'')+(!p&&nextEvent?' upcoming':''),p?p.title:nextEvent?'Neste: '+date(nextEvent.start)+' '+time(nextEvent.start)+' · '+nextEvent.title:hint?'Fra kanalnavn (tid ikke bekreftet): '+hint:r.ambient?'Ikke nødvendig':isEvent(r)?'Ingen planlagt sending':'Ingen informasjon');div.style.left=((a-start)/span*100)+'%';div.style.width=((b-a)/span*100)+'%';if(p){div.append(el('span','clock',time(p.start)+' – '+time(p.stop)));div.title=p.title+' · '+time(p.start)+' – '+time(p.stop)}else div.title=hint?'Fra kanalnavn – tid ikke bekreftet: '+hint:nextEvent?'Kommende sending: '+nextEvent.title+' · '+date(nextEvent.start)+' '+time(nextEvent.start)+' (klikk for å gå til sendingen)':r.ambient?'Ingen EPG nødvendig':isEvent(r)?'Ingen planlagt sending':'Ingen programinformasjon';if(selected&&selected.r===r&&selected.p===p)div.classList.add('selected');div.onclick=()=>{if(!p&&nextEvent){offset=Math.max(-6,Math.min(maxOffset(),Math.floor((nextEvent.start-base)/span)*3));setDetail(r,nextEvent);render();return}setDetail(r,p);box.querySelectorAll('.selected').forEach(x=>x.classList.remove('selected'));div.classList.add('selected');chan.classList.add('selected')};tl.append(div);buttons.push(div)}
 for(let p of progs){let a=Math.max(cur,start,p.start),b=Math.min(end,p.stop);if(b<=a)continue;if(a>cur)block(cur,a,null);block(a,b,p);cur=b}if(cur<end)block(cur,end,null);if(now>=start&&now<end){let line=el('div','nowline');line.style.left=(now-start)/span*100+'%';tl.append(line)}chan.onclick=()=>{let p=progs.find(x=>x.start<=now&&x.stop>now)||progs[0]||null;setDetail(r,p);box.querySelectorAll('.selected').forEach(x=>x.classList.remove('selected'));chan.classList.add('selected')};row.append(chan,tl);box.append(row)}
 if(!selected&&sliced.length){let r=sliced.find(x=>(schedule[x.id]||[]).some(p=>p.start<=now&&p.stop>now))||sliced[0];setDetail(r,(schedule[r.id]||[]).find(p=>p.start<=now&&p.stop>now)||null)}}
-async function load(){try{$('dashstatus').textContent='Leser EPG-data …';let resp=await fetch('/dashboard-data.json',{cache:'no-store'});if(!resp.ok)throw Error('HTTP '+resp.status);let d=await resp.json();data=d.channels;schedule=d.schedule||{};let old=$('dashcountry').value;$('dashcountry').replaceChildren(new Option('Alle land',''));for(let c of [...new Set(data.map(x=>x.country))].sort())$('dashcountry').add(new Option(countries[c]||c,c));$('dashcountry').value=old;let gs=new Set(data.map(x=>x.group));if(!window.epgGuideLoaded&&gs.has(priority[0]))group=priority[0];window.epgGuideLoaded=true;if(group&&!gs.has(group))group='';$('dashstatus').textContent=data.length+' kanaler · '+gs.size+' grupper · EPG '+d.updated.replace('T',' ')+(d.sourceStatus?' · '+Object.values(d.sourceStatus).filter(x=>x.loaded).length+'/'+Object.keys(d.sourceStatus).length+' kilder':'');selected=null;groupList();render()}catch(e){$('dashstatus').textContent='Kunne ikke lese programguide: '+e.message}}
-$('dashcountry').onchange=()=>{group='';if(offset>maxOffset())offset=0;page=0;selected=null;groupList();render()};$('dashfilter').onchange=$('dashsearch').oninput=()=>{page=0;selected=null;render()};$('dashreload').onclick=load;$('dashback').onclick=()=>{offset-=3;selected=null;render()};$('dashahead').onclick=()=>{offset+=3;selected=null;render()};$('dashnow').onclick=()=>{base=Math.floor(Date.now()/1800000)*1800000;offset=0;selected=null;render()};$('dashprev').onclick=()=>{page--;selected=null;render();$('dashguide').scrollTop=0};$('dashnext').onclick=()=>{page++;selected=null;render();$('dashguide').scrollTop=0};load();setInterval(()=>{if(offset===0){base=Math.floor(Date.now()/1800000)*1800000;render()}},60000);setInterval(load,300000)
+async function load(){try{$('dashstatus').textContent='Leser EPG-data …';let resp=await fetch('/dashboard-data.json',{cache:'no-store'});if(!resp.ok)throw Error('HTTP '+resp.status);let d=await resp.json();data=d.channels;schedule=d.schedule||{};refreshExpired();let old=$('dashcountry').value;$('dashcountry').replaceChildren(new Option('Alle land',''));for(let c of [...new Set(data.map(x=>x.country))].sort())$('dashcountry').add(new Option(countries[c]||c,c));$('dashcountry').value=old;let gs=new Set(data.map(x=>x.group));if(!window.epgGuideLoaded&&gs.has(priority[0]))group=priority[0];window.epgGuideLoaded=true;if(group&&!gs.has(group))group='';$('dashstatus').textContent=data.length+' kanaler · '+gs.size+' grupper · EPG '+d.updated.replace('T',' ')+(d.sourceStatus?' · '+Object.values(d.sourceStatus).filter(x=>x.loaded).length+'/'+Object.keys(d.sourceStatus).length+' kilder':'');selected=null;groupList();render()}catch(e){$('dashstatus').textContent='Kunne ikke lese programguide: '+e.message}}
+$('dashshowexpired').onchange=()=>{page=0;selected=null;groupList();render()};$('dashcountry').onchange=()=>{group='';if(offset>maxOffset())offset=0;page=0;selected=null;groupList();render()};$('dashfilter').onchange=$('dashsearch').oninput=()=>{page=0;selected=null;render()};$('dashreload').onclick=load;$('dashback').onclick=()=>{offset-=3;selected=null;render()};$('dashahead').onclick=()=>{offset+=3;selected=null;render()};$('dashnow').onclick=()=>{base=Math.floor(Date.now()/1800000)*1800000;offset=0;selected=null;render()};$('dashprev').onclick=()=>{page--;selected=null;render();$('dashguide').scrollTop=0};$('dashnext').onclick=()=>{page++;selected=null;render();$('dashguide').scrollTop=0};load();setInterval(()=>{refreshExpired();groupList();if(offset===0){base=Math.floor(Date.now()/1800000)*1800000;}render()},60000);setInterval(load,300000)
 })();
 </script>
