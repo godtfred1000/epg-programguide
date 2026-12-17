@@ -5,6 +5,8 @@ import datetime as dt
 from collections import defaultdict, Counter
 from functools import lru_cache
 import gzip
+import hashlib
+from event_guide import event_slot, event_family, programme_from_name
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -18,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
-COUNTRIES = {"no":"NO","norway":"NO","norge":"NO","se":"SE","sweden":"SE","sverige":"SE","dk":"DK","denmark":"DK","danmark":"DK","uk":"UK","gb":"UK","united kingdom":"UK","great britain":"UK","au":"AU","australia":"AU","ie":"IE","ireland":"IE","us":"US","usa":"US","united states":"US","nz":"NZ","new zealand":"NZ","pl":"PL","poland":"PL","polska":"PL","polen":"PL"}
+COUNTRIES = {"no":"NO","norway":"NO","norge":"NO","se":"SE","sweden":"SE","sverige":"SE","dk":"DK","denmark":"DK","danmark":"DK","uk":"UK","gb":"UK","united kingdom":"UK","great britain":"UK","au":"AU","australia":"AU","ie":"IE","ireland":"IE","us":"US","usa":"US","united states":"US","nz":"NZ","new zealand":"NZ","ca":"CA","canada":"CA","pl":"PL","poland":"PL","polska":"PL","polen":"PL"}
 ATTR = re.compile(r'''([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,]+))''')
 EXT = re.compile(r'''^((?:[^"',]|"[^"]*"|'[^']*')*),(.*)$''')
 def country(name, group="", ident=""):
@@ -61,9 +63,9 @@ def read_m3u(path):
             g=a.get("group-title") or "Ungrouped"
             rows.append({"name":n,"group":g,"country":country(n,g,i),"requested":i,"alternate":a.get("tvg-name",""),"logo":logo_url(a.get("tvg-logo",""))})
     return rows
-def load_guide(xmltv, m3u=None, now=None):
+def load_guide(xmltv, m3u=None, now=None, country_hint=None):
     now=now or dt.datetime.now(dt.timezone.utc)
-    guide={}; names=defaultdict(set); schedule=defaultdict(list); active=Counter()
+    guide={}; event_ids=set(); names=defaultdict(set); schedule=defaultdict(list); active=Counter()
     opener=gzip.open if xmltv.suffix.lower()==".gz" else open
     with opener(xmltv,"rb") as f:
         parser=ET.iterparse(f,events=("start","end"))
@@ -77,6 +79,7 @@ def load_guide(xmltv, m3u=None, now=None):
                 icon=e.find("icon"); logo=logo_url(icon.get("src") if icon is not None else "")
                 if ident:
                     guide[ident]={"name":labels[0] if labels else ident,"logo":logo}
+                    if any(event_slot(n) for n in labels):event_ids.add(ident)
                     for n in labels:names[normalized(n)].add(ident)
                 e.clear();root.remove(e)
             elif e.tag=="programme":
@@ -84,20 +87,50 @@ def load_guide(xmltv, m3u=None, now=None):
                 start,stop=stamp(e.get("start")),stamp(e.get("stop"))
                 if start and stop and stop>start:
                     if stop>now:active[ident]+=1
-                    if stop>now-dt.timedelta(hours=6) and start<now+dt.timedelta(hours=24):
+                    if stop>now-dt.timedelta(hours=6) and start<now+dt.timedelta(hours=336 if ident in event_ids else 24):
                         schedule[ident].append({"start":int(start.timestamp()*1000),"stop":int(stop.timestamp()*1000),"title":(e.findtext("title") or "Untitled")[:300],"desc":(e.findtext("desc") or "")[:400]})
                 e.clear();root.remove(e)
     playlist=read_m3u(m3u)
     if m3u is not None and not playlist:raise ValueError("M3U has no EXTINF channel entries")
     if m3u is None:
-        playlist=[{"name":g["name"],"group":country(g["name"],"",i),"country":country(g["name"],"",i),"requested":i,"alternate":"","logo":g["logo"]} for i,g in guide.items()]
+        playlist=[{"name":g["name"],"group":country(g["name"],"",i),"country":country_hint or country(g["name"],"",i),"requested":i,"alternate":"","logo":g["logo"]} for i,g in guide.items()]
     rows=[]
+    # Only reuse a family logo when a same-country, explicitly branded family
+    # has exactly one known logo. Never use generic sport/PPV group logos.
+    brands=re.compile(r"\b(TV\s*2 Play|Viaplay|HBO\s*Max|Stan Sport|ITVX|DAZN|Sky Sports|TNT Sports|Handbollsligan|Svensk Hockey|TSN\+|Sportsnet\+|beIN Sports|FIFA\+|ESPN\+|Peacock|Pluto TV|TV4 Play|Prime Video|Paramount\+|Disney\+|Flo Racing|Flo Rugby|Flo Sports|Fubo|Victory\+)(?!\w)",re.I)
+    def brand(name,group=""):
+        m=brands.search(name) or brands.search(group)
+        return normalized(m.group(0)) if m else ""
+    family_logos=defaultdict(set)
+    for ident,g in guide.items():
+        c=country_hint or country(g["name"],"",ident)
+        k=brand(g["name"])
+        if k and g["logo"]:family_logos[c,k].add(g["logo"])
+    for item in playlist:
+        k=brand(item["name"],item["group"])
+        if k and item["logo"]:family_logos[item["country"],k].add(item["logo"])
     for item in playlist:
         requested=item["requested"];target=requested if requested in guide else ""
         hits=names.get(normalized(item["name"]),set())|names.get(normalized(item["alternate"]),set())
         if not target and len(hits)==1:target=next(iter(hits))
         logo=guide.get(target,{}).get("logo") or item["logo"]
-        rows.append({"name":item["name"],"group":item["group"],"country":item["country"],"id":target,"logo":logo,"hasLogo":bool(logo),"epg":bool(active[target]),"programmes":active[target],"ambient":False,"uncertain":not target and bool(hits),"source":"M3U" if m3u is not None else "XMLTV"})
+        shared=False
+        k=brand(item["name"],item["group"])
+        possibilities=family_logos.get((item["country"],k),set())
+        if not logo and k and len(possibilities)==1:
+            logo=next(iter(possibilities));shared=True
+        event=event_slot(item["name"]) or target in event_ids
+        generated=False
+        if event and not active[target] and not (not target and len(hits)>1):
+            # Separate synthetic IDs never overwrite real XMLTV programmes, even
+            # when a playlist has reused an ID across multiple event channels.
+            programme,reason=programme_from_name(item["name"],item["country"].lower(),now)
+            if programme is not None:
+                start,stop=stamp(programme.get("start")),stamp(programme.get("stop"))
+                target="event:"+hashlib.sha256((item["country"]+"\0"+item["group"]+"\0"+item["name"]+"\0"+requested).encode()).hexdigest()[:24]
+                schedule[target]=[{"start":int(start.timestamp()*1000),"stop":int(stop.timestamp()*1000),"title":programme.findtext("title")[:300],"desc":programme.findtext("desc") or "Starttid fra kanalnavnet.","estimated":programme.find("desc") is not None}]
+                active[target]=1;generated=True
+        rows.append({"name":item["name"],"group":item["group"],"country":item["country"],"id":target,"logo":logo,"hasLogo":bool(logo),"networkLogo":shared,"epg":bool(active[target]),"programmes":active[target],"ambient":False,"event":event,"generated":generated,"uncertain":not target and bool(hits),"source":"M3U" if m3u is not None else "XMLTV"})
     used={r["id"] for r in rows if r["id"]}
     return {"channels":rows,"schedule":{i:sorted(schedule[i],key=lambda p:p["start"]) for i in used if schedule.get(i)},"updated":dt.datetime.fromtimestamp(xmltv.stat().st_mtime).isoformat(timespec="seconds"),"report":{}}
 # Public EPG sources. No provider account, playlist or video streams.
@@ -111,8 +144,9 @@ PUBLIC_SOURCES = {
  "US": "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz",
  "NZ": "https://www.open-epg.com/files/newzealand.xml.gz",
  "PL": "https://www.open-epg.com/files/poland.xml.gz",
+ "CA": "https://www.open-epg.com/files/canada.xml.gz",
 }
-GROUP_NAMES = {"NO":"Norway","SE":"Sweden","DK":"Denmark","UK":"United Kingdom","AU":"Australia","IE":"Ireland","US":"USA","NZ":"New Zealand","PL":"Poland"}
+GROUP_NAMES = {"NO":"Norway","SE":"Sweden","DK":"Denmark","UK":"United Kingdom","AU":"Australia","IE":"Ireland","US":"USA","NZ":"New Zealand","PL":"Poland","CA":"Canada"}
 def source_data(code,url,cache_dir):
     path=cache_dir/(code+".xml.gz")
     attempt=cache_dir/(code+".attempt")
@@ -129,7 +163,7 @@ def source_data(code,url,cache_dir):
                     size+=len(chunk)
                     if size>32_000_000:raise ValueError("Compressed EPG too large")
                     out.write(chunk)
-            result=load_guide(temp)
+            result=load_guide(temp,country_hint=code)
             if not result["channels"]:raise ValueError("Empty EPG")
             temp.replace(path)
             result["updated"]=dt.datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds")
@@ -138,7 +172,7 @@ def source_data(code,url,cache_dir):
             error=type(exc).__name__
             temp.unlink(missing_ok=True)
     if path.exists():
-        try:return code,load_guide(path),error
+        try:return code,load_guide(path,country_hint=code),error
         except (OSError,ValueError,ET.ParseError,EOFError):pass
     return code,None,error or "Waiting for next daily refresh"
 def default_data(cache_dir):
