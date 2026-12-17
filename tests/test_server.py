@@ -65,5 +65,23 @@ class GuideTest(unittest.TestCase):
             data=server.load_guide(x,now=dt.datetime(2026,12,17,10,tzinfo=dt.timezone.utc))
             self.assertEqual(data["schedule"]["sport.se"][0]["title"],"Future event")
 
+    def test_public_group_assignment(self):
+        cases = [
+            ("NRK1.no", "NO", "Norway - Nasjonale"),
+            ("NRK Super.no", "NO", "Norway - Barn"),
+            ("TV2 Sport 1.no", "NO", "Norway - Sport"),
+            ("TV2 Nyheter.no", "NO", "Norway - Nyheter"),
+            ("SVT1.se", "SE", "Sweden - Nasjonale"),
+            ("TV4 Film.se", "SE", "Sweden - Film og serier"),
+            ("Stan Sport 1.au", "AU", "Australia - Stan"),
+            ("Sky Sports Main Event.uk", "UK", "United Kingdom - Sky Sports"),
+            ("CBS Detroit", "US", "USA - CBS Network"),
+            ("DAZN 1.ca", "CA", "Canada - DAZN"),
+            ("Unknown Channel", "NZ", "New Zealand - Andre kanaler"),
+        ]
+        for name, code, expected in cases:
+            with self.subTest(channel=name):
+                self.assertEqual(server.public_group({"name":name},code), expected)
+
 if __name__=="__main__":unittest.main()
 

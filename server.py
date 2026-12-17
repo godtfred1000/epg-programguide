@@ -147,6 +147,64 @@ PUBLIC_SOURCES = {
  "CA": "https://www.open-epg.com/files/canada.xml.gz",
 }
 GROUP_NAMES = {"NO":"Norway","SE":"Sweden","DK":"Denmark","UK":"United Kingdom","AU":"Australia","IE":"Ireland","US":"USA","NZ":"New Zealand","PL":"Poland","CA":"Canada"}
+# Public XMLTV does not include M3U groups. Classify recognizable channel
+# names, without importing a provider playlist or inventing channels.
+PUBLIC_GROUP_RULES = (
+    ("TV2 Play", r"\btv\s*2\s*play\b"),
+    ("Viaplay", r"\bviaplay\b"),
+    ("HBO Max Sport", r"\b(?:hbo\s*max|max)\b.*\b(?:sport|event)\b"),
+    ("Stan", r"\bstan sport\b"),
+    ("Sky Sports", r"\bsky sports?\b"),
+    ("TNT Sports", r"\btnt sports?\b"),
+    ("beIN Sports", r"\bbein sports?\b"),
+    ("DAZN", r"\bdazn\b"),
+    ("ITVX", r"\bitvx\b"),
+    ("Direktesport", r"\bdirektesport\b"),
+    ("Pluto TV", r"\bpluto\b"),
+    ("Prime Video", r"\bprime video\b"),
+    ("Paramount+", r"\bparamount\s*\+"),
+    ("Foxtel", r"\bfoxtel\b"),
+    ("Disney+", r"\bdisney\s*\+"),
+    ("Barn", r"\b(?:baby tv|baby shark|boomerang|cartoon(?:ito| network)|cbeebies|cbbc|nick(?:elodeon| jr|toons)|disney (?:channel|jr|junior|xd)|nrk super|svt barn|dr ramasjang|dr ultra|kid[s]?|moonbug|c[uú]la4|tvp abc|minimini|junior|teletoon)\b"),
+    ("Nyheter", r"\b(?:news|nyheter|nyhed(?:er)?|nytt|wiadomości|aktualno[śs]ci|24h|cnn|cnbc|bloomberg|al jazeera|al arabiya|euronews|africanews|france 24|dw english|cgtn|tv avis(en)?|tvp info|polsat news|tvn24|biznes24|fox business|weather channel)\b"),
+    ("Sport", r"\b(?:sport(?:s|en|kanalen|owy|owe|live|net)?|sportpremium|football|fotboll|fotbal|futbol|soccer|hockey|golf|tennis|cricket|racing|motorvision|motorsport|fight|ufc|wwe|eurosport|espn\d*|tsn\d*|mlb|nba|nhl|nfl|nrl|afl|redbull|red bull|ginx|fuel tv|atg live|horse & country|eleven sports|canal\+\s*(?:360|4k ultra))\b"),
+    ("Film og serier", r"\b(?:film\d*|movies?|cinema|kino|kinowy|filmy|romance|drama|western[s]?|cinemax|hbo|starz|showtime|amc|axn|syfy|tv4 (?:guld|hits|stars)|5action|5drama|7flix|movie[s]?phere|movie hub|great (?:action|mystery|christmas)|canal\+|13th street|tv3 plus|tv3\+)\b"),
+    ("Dokumentar og livsstil", r"\b(?:documentary|documentaries|dokumentar|dokument|discovery|nat geo|national geographic|animal planet|bbc earth|history|science|smithsonian|nature|natur|travel|food|hgtv|home|living|livsstil|fakta|crime|kryminal|id|curiosity|investigation|museum|dmax|quest|outdoor|fashion|cooking|destination america)\b"),
+    ("Musikk", r"\b(?:mtv\d*|music|musikk|musik|muzyka|mezzo|hits|vh1|vevo|radio|stingray|concert|konsert|4fun|juice tv)\b"),
+    ("Voksne", r"\b(?:adult|hustler|brazzers|babestation|playboy|barely legal|maleflixxx)\b"),
+    ("Livssyn", r"\b(?:god tv|god channel|hope channel|daystar|tbn|ewtn|faith|christian|bib[e]?l tv|aast(h)?a|religion)\b"),
+    ("Offentlig og lokal-TV", r"\b(?:parliament|stortinget|folketinget|frikanalen|cpac|c-span|cspan|parlament|community|city council|public access)\b"),
+    ("Underholdning", r"\b(?:comedy|komedi|reality|e! entertainment|entertainment|bravo|tlc|challenge|game show|lifetime|comet|ion mystery|paramount network|e4|dave|gold|uktv|zebra)\b"),
+)
+NATIONAL_RULES = {
+    "NO": r"^(?:nrk[123]|tv\s*2(?: direkte)?|tvnorge|tv3|tv6|fem|max|vox)(?:\s|$)",
+    "SE": r"^(?:svt[124]|svt\s*24|tv[3468]|kanal\s*[59]|tv10|sjuan|tolvan|kunskapskanalen)(?:\s|$)",
+    "DK": r"^(?:dr[12]|tv\s*2|tv3|tv3\+|dk4|kanal\s*[45]|6'eren|canal 9)(?:\s|$)",
+    "UK": r"^(?:bbc (?:one|two|three|four|alba|scotland)|itv[1-4]?|channel [45]|5|4seven|5star|5usa|s4c)(?:\s|$)",
+    "IE": r"^(?:rt[ée]\s*(?:one|two|1|2)|tg4|virgin media|bbc (?:one|two)|itv[1-4]?|channel [45]|5)(?:\s|$)",
+    "AU": r"^(?:abc(?: tv| plus| hd)?|sbs(?: one| hd| vic| nsw| qld| world movies)?|[179]|10|7two|7mate|9gem|9go|9life|7bravo)(?:\s|$)",
+    "NZ": r"^(?:tvnz\s*(?:1|2|duke)|three|choice tv|māori television|whakaata māori|prime)(?:\s|$)",
+    "PL": r"^(?:tvp\s*[123]|tvn[7]?|polsat|tv4|tv6|tv puls|puls 2)(?:\s|$)",
+}
+def public_group(row, code):
+    name=re.sub(r"\.(?:no|se|dk|uk|gb|ie|au|nz|pl|us|ca)$","",row["name"],flags=re.I).strip().casefold()
+    prefix=GROUP_NAMES[code]+" - "
+    for label,rule in PUBLIC_GROUP_RULES:
+        if re.search(rule,name,re.I):
+            return prefix+label
+    if row.get("event"):
+        return prefix+"Eventkanaler"
+    if code in ("US","CA"):
+        station=re.match(r"^(abc|cbs|nbc|fox|pbs|cw|cbc|ctv|global|citytv)\b",name,re.I)
+        if station:
+            network=station.group(1)
+            return prefix+(network.upper() if network not in ("global","citytv") else network.title())+" Network"
+    if code in NATIONAL_RULES and re.search(NATIONAL_RULES[code],name,re.I):
+        if code in ("NO","SE","DK") and re.search(r"\b(?:innlandet|midtnytt|nordland|nordnytt|rog(a|e)land|sørlandet|vestland|østlandet|østk|østjylland|nord|fyn|bornholm|kosmopol|mid(t|d)vest|syd|södertälje|vestfold|møre og romsdal|telemar[kc])\b",name):
+            return prefix+"Regionale"
+        return prefix+"Nasjonale"
+    return prefix+"Andre kanaler"
+
 def source_data(code,url,cache_dir):
     path=cache_dir/(code+".xml.gz")
     attempt=cache_dir/(code+".attempt")
@@ -187,7 +245,7 @@ def default_data(cache_dir):
         if not result:continue
         updated.append(result["updated"])
         for r in result["channels"]:
-            item=dict(r,country=code,group=GROUP_NAMES[code],source="Public XMLTV")
+            item=dict(r,country=code,group=public_group(r,code),source="Public XMLTV")
             item["id"]=code+":"+item["id"] if item["id"] else ""
             rows.append(item)
         for ident,programmes in result["schedule"].items():
