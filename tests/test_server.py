@@ -66,15 +66,18 @@ class GuideTest(unittest.TestCase):
             self.assertEqual(data["schedule"]["sport.se"][0]["title"],"Future event")
 
     def test_public_group_assignment(self):
+        self.assertIn("TV2 Play",server.COUNTRY_GROUPS["NO"])
+        self.assertEqual(server.group_name("NO","Regionale"),"Norway - LokalKanalen")
+        self.assertEqual(server.public_group({"name":"Sky Sports+ 1.uk"},"UK"),"United Kingdom - Sky Sports +")
         cases = [
             ("NRK1.no", "NO", "Norway - Nasjonale"),
             ("NRK Super.no", "NO", "Norway - Barn"),
             ("TV2 Sport 1.no", "NO", "Norway - Sport"),
             ("TV2 Nyheter.no", "NO", "Norway - Nyheter"),
-            ("SVT1.se", "SE", "Sweden - Nasjonale"),
-            ("TV4 Film.se", "SE", "Sweden - Film og serier"),
+            ("SVT1.se", "SE", "Sweden - Nationella"),
+            ("TV4 Film.se", "SE", "Sweden - Filmer & Serier"),
             ("Stan Sport 1.au", "AU", "Australia - Stan"),
-            ("Sky Sports Main Event.uk", "UK", "United Kingdom - Sky Sports"),
+            ("Sky Sports Main Event.uk", "UK", "United Kingdom - Sport"),
             ("CBS Detroit", "US", "USA - CBS Network"),
             ("DAZN 1.ca", "CA", "Canada - DAZN"),
             ("Unknown Channel", "NZ", "New Zealand - Andre kanaler"),

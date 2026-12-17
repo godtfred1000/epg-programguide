@@ -147,9 +147,50 @@ PUBLIC_SOURCES = {
  "CA": "https://www.open-epg.com/files/canada.xml.gz",
 }
 GROUP_NAMES = {"NO":"Norway","SE":"Sweden","DK":"Denmark","UK":"United Kingdom","AU":"Australia","IE":"Ireland","US":"USA","NZ":"New Zealand","PL":"Poland","CA":"Canada"}
+# Navigation categories only; no provider channel IDs, counts, streams or credentials.
+# Empty categories remain visible so missing public programme sources are transparent.
+COUNTRY_GROUPS = {
+    "NO": ["Nasjonale", "Sport", "TV2 Play", "Viaplay", "Barn", "Nyheter", "Underholdning", "Filmer & Serier", "Dokumentarer & Livsstil", "Musikk", "LokalKanalen", "VG+ Play", "Direktesport", "HBO Max Sport", "Movies Club", "Pluto TV"],
+    "SE": ["Nationella", "Sport", "Nyheter", "Barn", "Underhållning", "Filmer & Serier", "Dokumentärer & Livsstil", "Musik", "TV4 Play", "Movies Club", "Telia Play", "Prime Video", "Eurosport Play", "Ettan Play", "Disney+", "Sport Expressen", "Hockeyettan", "InneBandy", "Aftonbladet Play", "Handbollsligan", "Viaplay", "Svensk Hockey.tv", "HBO Max Sport", "ESS Play", "Fanseat", "Svensk Bilsport.tv", "SBL Play", "Pluto TV", "DAZN", "Padel-TV", "Regionala"],
+    "DK": ["Nationale", "Sport", "LokalKanalen", "Børn", "Underholdning", "Dokumentar & Livsstil", "Nyheder", "TV2 Play", "Film & Serier", "Movies Club", "Musik", "Metalligaen.tv", "Direktesport", "Padel-TV", "HBO Max Sport", "Viaplay", "Disney+", "DAZN"],
+    "UK": ["", "Sport", "Prime Video", "Championship", "League One & Two", "Documentaries", "Entertainment", "Movies & Series", "DAZN", "SPFL", "Sky Sports +", "HBO Max Sport", "BBC Red Button", "PDC Board", "EuroLeague.tv Pass", "Music", "International", "News", "Kids", "Religions", "ITVX", "Sky Store Movies", "Matchroom", "GAAGO", "RUGBY PPV", "ECB", "National League"],
+    "IE": ["", "Sport", "LOITV.ie", "Clubber TV", "Armagh TV", "Prime Video", "NIFL"],
+    "AU": ["", "Sport", "Foxtel", "9Now", "Bein Connect", "Paramount+", "Stan"],
+    "NZ": ["", "Sport", "DAZN"],
+    "US": ["", "Sport", "ABC Network", "CBS Network", "FOX Network", "NBC Network", "CW Network", "PBS Network", "Fox One", "Netflix Network", "Flo Rugby", "Flo Racing", "Flo College", "Flo Sport", "Peacock", "Big Brother", "Apple TV F1", "Prime Video", "Other Sports", "PPV Events", "Paramount+", "DAZN", "B1G+", "Formula 1", "Fite TV", "MotoGP", "Bleachers", "Netflix PPV", "FIFA +", "MLS", "Tennis Plus", "ESPN+", "NCAAF", "WNBA", "UFC", "MLB", "NBA", "NFL", "NHL", "Dirtivision", "Triller TV", "Disney+ Network", "HBO Max Network", "Hulu Network", "Paramount+ Network", "Peacock Network", "MILB", "APPLE TV+ Network"],
+    "CA": ["", "Sport", "TSN+", "DAZN", "Fubo", "Prime Video", "SuperSport PPV", "Sportsnet+", "Victory+", "AHL TV", "WHL TV", "OHL TV", "QMJHL TV"],
+    "PL": ["Publiczne", "Sportowe", "Muzyka", "Dzieci", "Rozrywka", "Dokumentalne i Styl Życia", "Filmy i Seriale", "Eurosport Play & Max Sport", "Informacyjne", "Walki PPV", "LocalKanaŁy", "DAZN", "TVN Player", "Movies Club", "Eleven Online", "TVP Sport.pl"],
+}
+GROUP_TRANSLATIONS = {
+    "NO": {"Film og serier":"Filmer & Serier","Dokumentar og livsstil":"Dokumentarer & Livsstil","Regionale":"LokalKanalen"},
+    "SE": {"Nasjonale":"Nationella","Film og serier":"Filmer & Serier","Dokumentar og livsstil":"Dokumentärer & Livsstil","Underholdning":"Underhållning","Musikk":"Musik","Regionale":"Regionala"},
+    "DK": {"Nasjonale":"Nationale","Barn":"Børn","Nyheter":"Nyheder","Film og serier":"Film & Serier","Dokumentar og livsstil":"Dokumentar & Livsstil","Underholdning":"Underholdning","Musikk":"Musik","Regionale":"LokalKanalen"},
+    "UK": {"Nasjonale":"","Film og serier":"Movies & Series","Dokumentar og livsstil":"Documentaries","Underholdning":"Entertainment","Nyheter":"News","Barn":"Kids","Musikk":"Music","Livssyn":"Religions"},
+    "AU": {"Nasjonale":""}, "IE": {"Nasjonale":""}, "NZ": {"Nasjonale":""},
+    "PL": {"Nasjonale":"Publiczne","Sport":"Sportowe","Musikk":"Muzyka","Barn":"Dzieci","Underholdning":"Rozrywka","Dokumentar og livsstil":"Dokumentalne i Styl Życia","Film og serier":"Filmy i Seriale","Nyheter":"Informacyjne","Regionale":"LocalKanaŁy"},
+}
+GROUP_LINKS = {
+    "Norway - TV2 Play": {"label":"Se offentlig sportsprogram for TV 2 Play","url":"https://www.tvkampen.com/kanal/tv-2-play-no"},
+}
+def group_name(code,label):
+    label=GROUP_TRANSLATIONS.get(code,{}).get(label,label)
+    return GROUP_NAMES[code]+(" - "+label if label else "")
+
 # Public XMLTV does not include M3U groups. Classify recognizable channel
 # names, without importing a provider playlist or inventing channels.
 PUBLIC_GROUP_RULES = (
+    ("VG+ Play", r"\bvg\+\s*play\b"),
+    ("TV4 Play", r"\btv4\s*play\b"),
+    ("Telia Play", r"\btelia play\b"),
+    ("Eurosport Play", r"\beurosport play\b"),
+    ("Svensk Hockey.tv", r"\bsvensk hockey\.tv\b"),
+    ("Handbollsligan", r"\bhandbollsligan\b"),
+    ("BBC Red Button", r"\bbbc red button\b"),
+    ("Sky Store Movies", r"\bsky store movies\b"),
+    ("TSN+", r"\btsn\s*\+"),
+    ("Sportsnet+", r"\bsportsnet\s*\+"),
+    ("Fubo", r"\bfubo\b"),
+    ("9Now", r"\b9now\b"),
     ("TV2 Play", r"\btv\s*2\s*play\b"),
     ("Viaplay", r"\bviaplay\b"),
     ("HBO Max Sport", r"\b(?:hbo\s*max|max)\b.*\b(?:sport|event)\b"),
@@ -189,11 +230,17 @@ NATIONAL_RULES = {
 def public_group(row, code):
     name=re.sub(r"\.(?:no|se|dk|uk|gb|ie|au|nz|pl|us|ca)$","",row["name"],flags=re.I).strip().casefold()
     prefix=GROUP_NAMES[code]+" - "
+    if code=="UK" and re.search(r"\bsky sports?\s*(?:\+|plus)",name):
+        return group_name(code,"Sky Sports +")
+    if code=="AU" and re.search(r"\bbein\s*(?:connect|sports? max)\b",name):
+        return group_name(code,"Bein Connect")
+    if code=="UK" and re.search(r"\bsky sports?\b",name):
+        return group_name(code,"Sport")
     for label,rule in PUBLIC_GROUP_RULES:
         if re.search(rule,name,re.I):
-            return prefix+label
+            return group_name(code,label)
     if row.get("event"):
-        return prefix+"Eventkanaler"
+        return group_name(code,"Eventkanaler")
     if code in ("US","CA"):
         station=re.match(r"^(abc|cbs|nbc|fox|pbs|cw|cbc|ctv|global|citytv)\b",name,re.I)
         if station:
@@ -201,9 +248,9 @@ def public_group(row, code):
             return prefix+(network.upper() if network not in ("global","citytv") else network.title())+" Network"
     if code in NATIONAL_RULES and re.search(NATIONAL_RULES[code],name,re.I):
         if code in ("NO","SE","DK") and re.search(r"\b(?:innlandet|midtnytt|nordland|nordnytt|rog(a|e)land|sørlandet|vestland|østlandet|østk|østjylland|nord|fyn|bornholm|kosmopol|mid(t|d)vest|syd|södertälje|vestfold|møre og romsdal|telemar[kc])\b",name):
-            return prefix+"Regionale"
-        return prefix+"Nasjonale"
-    return prefix+"Andre kanaler"
+            return group_name(code,"Regionale")
+        return group_name(code,"Nasjonale")
+    return group_name(code,"Andre kanaler")
 
 def source_data(code,url,cache_dir):
     path=cache_dir/(code+".xml.gz")
@@ -250,7 +297,7 @@ def default_data(cache_dir):
             rows.append(item)
         for ident,programmes in result["schedule"].items():
             schedule[code+":"+ident]=programmes
-    return {"channels":rows,"schedule":schedule,"updated":max(updated,default="Not available"),"report":{"sources":status},"sourceStatus":status}
+    return {"channels":rows,"schedule":schedule,"updated":max(updated,default="Not available"),"report":{"sources":status},"sourceStatus":status,"groupCatalog":{c:[group_name(c,g) for g in labels] for c,labels in COUNTRY_GROUPS.items()},"groupLinks":GROUP_LINKS}
 def make_handler(xmltv,m3u,cache_dir):
     lock=threading.Lock(); cache={}
     def data():
